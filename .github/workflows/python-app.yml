@@ -24,11 +24,12 @@ jobs:
           # setup-python publishes no Python 3.9 build for the latest Ubuntu image
           - os: ubuntu-24.04
             python-version: '3.9'
-          # Also test on macOS and Windows using the latest Python 3
+          # Also test on macOS and Windows using the newest supported Python: tyto requires pyparsing 2, which
+          # imports a module that later Python versions lack
           - os: macos-latest
-            python-version: 3.x
+            python-version: '3.13'
           - os: windows-latest
-            python-version: 3.x
+            python-version: '3.13'
 
     steps:
     - uses: actions/checkout@v4
@@ -36,6 +37,12 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
+    - name: Install the libraries lxml builds against
+      # lxml publishes no wheel for this interpreter, so pip builds it from source
+      if: startsWith(matrix.python-version, 'pypy')
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libxml2-dev libxslt1-dev
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
