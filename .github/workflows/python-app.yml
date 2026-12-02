@@ -14,16 +14,22 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
+      # one environment's failure leaves the others' results visible
+      fail-fast: false
       matrix:
         # Default builds are on Ubuntu
         os: [ubuntu-latest]
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', 'pypy-3.10']
+        python-version: ['3.10', '3.11', '3.12', '3.13', 'pypy-3.10']
         include:
-          # Also test on macOS and Windows using the latest Python 3
+          # setup-python publishes no Python 3.9 build for the latest Ubuntu image
+          - os: ubuntu-24.04
+            python-version: '3.9'
+          # Also test on macOS and Windows using the newest supported Python: tyto requires pyparsing 2, which
+          # imports a module that later Python versions lack
           - os: macos-latest
-            python-version: 3.x
+            python-version: '3.13'
           - os: windows-latest
-            python-version: 3.x
+            python-version: '3.13'
 
     steps:
     - uses: actions/checkout@v4
@@ -31,6 +37,12 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
+    - name: Install the libraries lxml builds against
+      # lxml publishes no wheel for this interpreter, so pip builds it from source
+      if: startsWith(matrix.python-version, 'pypy')
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libxml2-dev libxslt1-dev
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -38,13 +50,34 @@ jobs:
         python -m pip install interrogate
     - name: Setup Graphviz
       uses: ts-graphviz/setup-graphviz@v2
-    - name: Show Node.js version
-      run: |
-        node --version
+    - name: Cache the SBOLTestSuite corpus
+      uses: actions/cache@v4
+      with:
+        path: .cache/sboltestsuite
+        key: sboltestsuite-${{ runner.os }}-${{ hashFiles('sbol_utilities/validation/runtime_data.py') }}
     - name: Test with pytest (excluding external API tests)
+      env:
+        SBOL_TEST_SUITE_REQUIRED: "1"
       run: |
         pip install .
         pytest --ignore=test/test_docstr_coverage.py --ignore=test/test_calculate_complexity_scores.py -s
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Cache the pre-commit hook environments
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/pre-commit
+        key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+    - name: Run pre-commit hooks
+      run: |
+        python -m pip install --upgrade pip pre-commit
+        pre-commit run --all-files --show-diff-on-failure
 
   # Separate job for external API tests that only runs on one platform to avoid rate limiting
   # This prevents multiple simultaneous API calls to external services (like IDT complexity scoring)
@@ -65,9 +98,6 @@ jobs:
         python -m pip install pytest
     - name: Setup Graphviz
       uses: ts-graphviz/setup-graphviz@v2
-    - name: Show Node.js version
-      run: |
-        node --version
     - name: Test external API functionality (complexity scoring)
       run: |
         pip install .
