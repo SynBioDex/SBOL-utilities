@@ -77,9 +77,10 @@ def upgrade(source: GraphSource, options: UpgradeOptions | None = None, fmt: str
     :return: the SBOL 3 graph and a report of non-fatal issues
     :raises ValueError: when the input carries triples but nothing that marks it as SBOL 2
     """
-    triples = [(s, p, canonical_literal(p, o)) for s, p, o in graph_triples(load_graph(source, fmt))]
+    original = graph_triples(load_graph(source, fmt))
+    triples = [(s, p, canonical_literal(p, o)) for s, p, o in original]
     report = ConversionReport("upgrade", input_triples=len(triples))
-    output = Upgrader(triples, options or UpgradeOptions(), report).run()
+    output = Upgrader(triples, options or UpgradeOptions(), report, original).run()
     graph = build_graph(output)
     report.output_triples = len(graph)
     return ConversionResult(graph, report)
@@ -139,7 +140,10 @@ class MapsToParts:
 class Upgrader:
     """One SBOL 2 -> SBOL 3 conversion run."""
 
-    def __init__(self, triples: list[Triple], options: UpgradeOptions, report: ConversionReport):
+    def __init__(
+        self, triples: list[Triple], options: UpgradeOptions, report: ConversionReport, original: list[Triple]
+    ):
+        self.original = original
         self.triples = triples
         self.options = options
         self.report = report
@@ -179,6 +183,7 @@ class Upgrader:
         self.emit_namespaces()
         self.emit_extension_markers()
         self.infer_location_sequences()
+        self.preserve_unrepresentable_locations()
         self.decompose_mapstos()
         self.synthesize_interfaces()
         return self.out
@@ -568,6 +573,60 @@ class Upgrader:
             self.out.append((cd_v3, S3.hasSequence, temp))
             if self.options.preserve_backport:
                 self.out.append((cd_v3, BP.sbol3TempSequenceURI, temp))
+
+    def preserve_unrepresentable_locations(self) -> None:
+        """Keep legacy locations that cannot be expressed on a SubComponent as backport RDF."""
+        if not self.options.preserve_backport:
+            return
+        properties: dict[str, dict[str, Term]] = defaultdict(dict)
+        for subject, predicate, value in self.out:
+            if is_iri(subject):
+                properties[subject][predicate] = value
+        affected: set[str] = set()
+        backport: list[Triple] = []
+        for location, annotation in self.location_to_sa.items():
+            feature = self.sa_to_subcomponent.get(annotation)
+            if feature is None:
+                continue
+            canonical_location = self.identity.rewrite(location)
+            record = properties[canonical_location]
+            location_type = self.typed.get(location)
+            if location_type == S2.Range:
+                sequence = record.get(S3.hasSequence)
+                if sequence is None or not is_iri(sequence):
+                    continue
+                elements = properties.get(sequence, {}).get(S3.elements)
+                end = record.get(S3.end)
+                if not isinstance(elements, Literal) or not isinstance(end, Literal):
+                    continue
+                if int(str(end)) <= len(str(elements)):
+                    continue
+            elif location_type != S2.GenericLocation:
+                continue
+
+            original = [
+                (subject, predicate, value)
+                for subject, predicate, value in self.original
+                if subject == location
+                or (subject == annotation and (predicate != S2.location or value == location))
+                or (predicate == S2.sequenceAnnotation and value == annotation)
+            ]
+            rdf = "\n".join(sorted(build_graph(original).serialize(format="nt").splitlines()))
+            backport.append((self.identity.rewrite(feature), BP.sbol2OriginalLocationRdf, plain(rdf)))
+            affected.add(canonical_location)
+            self.report.warn(
+                WarningKind.LOCATION_PRESERVED_AS_BACKPORT,
+                location,
+                "location cannot be represented on the converted SubComponent and was preserved as backport RDF",
+            )
+
+        if affected:
+            self.out = [
+                (subject, predicate, value)
+                for subject, predicate, value in self.out
+                if subject not in affected and (predicate != S3.hasLocation or value not in affected)
+            ]
+            self.out.extend(backport)
 
     def decompose_mapstos(self) -> None:
         """Replace each MapsTo with a ComponentReference and a Constraint on the enclosing top-level Component.

@@ -78,6 +78,9 @@ def downgrade(source: GraphSource, options: DowngradeOptions | None = None, fmt:
     report = ConversionReport("downgrade", input_triples=len(triples))
     output = Downgrader(triples, options, report).run()
     graph = build_graph(output)
+    for _, predicate, value in triples:
+        if predicate == BP.sbol2OriginalLocationRdf and isinstance(value, Literal):
+            graph.parse(data=str(value), format="nt")
     report.output_triples = len(graph)
     return ConversionResult(graph, report)
 

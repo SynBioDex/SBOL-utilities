@@ -14,6 +14,8 @@ class WarningKind(str, Enum):
 
     #: several source subjects map to one target identity
     IDENTITY_COLLISION = "IdentityCollision"
+    #: a legacy Location was retained as backport RDF
+    LOCATION_PRESERVED_AS_BACKPORT = "LocationPreservedAsBackport"
     #: a Location's Sequence could not be inferred from its Component
     LOCATION_WITHOUT_SEQUENCE = "LocationWithoutSequence"
     #: a top-level's namespace could not be derived from its identity
