@@ -28,7 +28,7 @@ from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 #: SBOLTestSuite commit providing the rule catalogs, ontology facts, and (for the tests) the conformance corpus
-SBOL_TEST_SUITE_COMMIT = "f435eb0ff98ecbd931e2331ec277db19b95ef513"
+SBOL_TEST_SUITE_COMMIT = "6549b88d7c0895d6d025fb948504e6e0543073ad"
 ARCHIVE_URL = f"https://github.com/SynBioDex/SBOLTestSuite/archive/{SBOL_TEST_SUITE_COMMIT}.zip"
 
 PACKAGE_DATA_DIR = Path(__file__).resolve().parent / "data"
