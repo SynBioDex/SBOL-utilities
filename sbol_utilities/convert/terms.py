@@ -49,6 +49,7 @@ __all__ = [
     "Term",
     "Triple",
     "build_graph",
+    "canonical_nt_line",
     "graph_triples",
     "is_iri",
     "plain",
@@ -124,6 +125,32 @@ def graph_triples(graph: rdflib.Graph) -> list[Triple]:
     triples = [(from_rdflib(s), str(p), from_rdflib(o)) for s, p, o in graph]
     triples.sort(key=sort_key)
     return triples
+
+
+#: characters a literal escapes with a backslash in canonical N-Triples
+NT_ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def nt_term(term: Term) -> str:
+    """One engine term as canonical N-Triples: a simple or ``xsd:string`` literal is written without a datatype."""
+    if isinstance(term, BNode):
+        return f"_:{term}"
+    if not isinstance(term, Literal):
+        return f"<{term}>"
+    escaped = "".join(
+        NT_ESCAPES.get(c) or (f"\\u{ord(c):04X}" if ord(c) < 0x20 or ord(c) == 0x7F else c) for c in str(term)
+    )
+    if term.language:
+        return f'"{escaped}"@{term.language}'
+    if term.datatype is None or str(term.datatype) == XSD_STRING:
+        return f'"{escaped}"'
+    return f'"{escaped}"^^<{term.datatype}>'
+
+
+def canonical_nt_line(triple: Triple) -> str:
+    """A triple as one canonical N-Triples line, in the form sbol-rs's ``canonical_nt_line`` writes."""
+    subject, predicate, value = triple
+    return f"{nt_term(subject)} <{predicate}> {nt_term(value)} ."
 
 
 def sort_key(triple: Triple) -> tuple[tuple[str, str, str], ...]:

@@ -40,6 +40,7 @@ from sbol_utilities.convert.terms import (
     Term,
     Triple,
     build_graph,
+    canonical_nt_line,
     graph_triples,
     is_iri,
     plain,
@@ -77,10 +78,9 @@ def upgrade(source: GraphSource, options: UpgradeOptions | None = None, fmt: str
     :return: the SBOL 3 graph and a report of non-fatal issues
     :raises ValueError: when the input carries triples but nothing that marks it as SBOL 2
     """
-    original = graph_triples(load_graph(source, fmt))
-    triples = [(s, p, canonical_literal(p, o)) for s, p, o in original]
+    triples = [(s, p, canonical_literal(p, o)) for s, p, o in graph_triples(load_graph(source, fmt))]
     report = ConversionReport("upgrade", input_triples=len(triples))
-    output = Upgrader(triples, options or UpgradeOptions(), report, original).run()
+    output = Upgrader(triples, options or UpgradeOptions(), report).run()
     graph = build_graph(output)
     report.output_triples = len(graph)
     return ConversionResult(graph, report)
@@ -140,10 +140,7 @@ class MapsToParts:
 class Upgrader:
     """One SBOL 2 -> SBOL 3 conversion run."""
 
-    def __init__(
-        self, triples: list[Triple], options: UpgradeOptions, report: ConversionReport, original: list[Triple]
-    ):
-        self.original = original
+    def __init__(self, triples: list[Triple], options: UpgradeOptions, report: ConversionReport):
         self.triples = triples
         self.options = options
         self.report = report
@@ -575,7 +572,13 @@ class Upgrader:
                 self.out.append((cd_v3, BP.sbol3TempSequenceURI, temp))
 
     def preserve_unrepresentable_locations(self) -> None:
-        """Keep legacy locations that cannot be expressed on a SubComponent as backport RDF."""
+        """Keep legacy locations that cannot be expressed on a SubComponent as backport RDF.
+
+        Such a location is a GenericLocation, or a Range ending past the elements of its Sequence. Its SBOL 2 triples,
+        its SequenceAnnotation's, and the parent's ``sequenceAnnotation`` link are stored on the SubComponent under
+        ``backport:sbol2OriginalLocationRdf``, as sorted :func:`canonical_nt_line` lines joined by newlines (the text
+        sbol-rs writes for the same input).
+        """
         if not self.options.preserve_backport:
             return
         properties: dict[str, dict[str, Term]] = defaultdict(dict)
@@ -604,14 +607,14 @@ class Upgrader:
             elif location_type != S2.GenericLocation:
                 continue
 
-            original = [
-                (subject, predicate, value)
-                for subject, predicate, value in self.original
-                if subject == location
-                or (subject == annotation and (predicate != S2.location or value == location))
-                or (predicate == S2.sequenceAnnotation and value == annotation)
-            ]
-            rdf = "\n".join(sorted(build_graph(original).serialize(format="nt").splitlines()))
+            lines = {
+                canonical_nt_line(triple)
+                for triple in self.triples
+                if triple[0] == location
+                or (triple[0] == annotation and (triple[1] != S2.location or triple[2] == location))
+                or (triple[1] == S2.sequenceAnnotation and triple[2] == annotation)
+            }
+            rdf = "\n".join(sorted(lines))
             backport.append((self.identity.rewrite(feature), BP.sbol2OriginalLocationRdf, plain(rdf)))
             affected.add(canonical_location)
             self.report.warn(
