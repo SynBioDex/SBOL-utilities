@@ -136,7 +136,7 @@ class SaWrapper:
 class Downgrader:
     """One SBOL 3 -> SBOL 2 conversion run."""
 
-    def __init__(self, triples: list[Triple], options: DowngradeOptions, report: ConversionReport):
+    def __init__(self, triples: list[Triple], options: DowngradeOptions, report: ConversionReport) -> None:
         self.triples = triples
         self.options = options
         self.report = report

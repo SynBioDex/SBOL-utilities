@@ -79,7 +79,7 @@ class TopLevel(NamedTuple):
 class IdentityMap:
     """SBOL 2 IRI -> SBOL 3 IRI rewrites and derived namespaces for one document."""
 
-    def __init__(self, triples: list[Triple]):
+    def __init__(self, triples: list[Triple]) -> None:
         identified: set[str] = set()
         candidates: set[str] = set()
         owned_by: dict[str, str] = {}

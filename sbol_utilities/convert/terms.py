@@ -58,7 +58,7 @@ __all__ = [
 class Namespace:
     """Attribute access to the plain-string IRIs of one namespace: ``S3.hasFeature``."""
 
-    def __init__(self, base: str):
+    def __init__(self, base: str) -> None:
         self.base = base
 
     def __getattr__(self, name: str) -> str:

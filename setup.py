@@ -97,6 +97,7 @@ setup(name='sbol-utilities',
       packages=find_packages(include=['sbol_utilities', 'sbol_utilities.*']),
       package_data={
           'sbol_utilities': [
+              'py.typed',
               'gb2so.csv',
               'so2gb.csv',
               'validation/data/COMMIT',
