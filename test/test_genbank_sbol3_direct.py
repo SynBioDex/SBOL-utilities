@@ -1,7 +1,14 @@
 import unittest
 import sbol3
 import os
+import tempfile
 from pathlib import Path
+
+from Bio import SeqIO
+from Bio.Seq import Seq
+from Bio.SeqFeature import SeqFeature, SimpleLocation
+from Bio.SeqRecord import SeqRecord
+
 from helpers import copy_to_tmp, assert_files_identical
 from sbol_utilities.sbol_diff import doc_diff
 from sbol_utilities.sbol3_genbank_conversion import GenBankSBOL3Converter
@@ -186,6 +193,35 @@ class TestGenBankSBOL3(unittest.TestCase):
             Path(__file__).parent / "test_files" / "sbol3_genbank_conversion" / "feature_qualifier_storage.gb"
         )
         self._test_round_trip_genbank(genbank_file)
+
+    def _round_trip_feature(self, feature: SeqFeature) -> SeqFeature:
+        """Helper method to convert a record with a single feature to SBOL3 and back to GenBank.
+        :param feature: Feature to place on the record
+        :return: The same feature, as read from the GenBank file produced by the round trip
+        """
+        record = SeqRecord(Seq('ACGT' * 10), id='test_record.1', name='test_record',
+                           annotations={'molecule_type': 'DNA'}, features=[feature])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            original, result = os.path.join(tmp_dir, 'original.gb'), os.path.join(tmp_dir, 'result.gb')
+            SeqIO.write(record, original, 'genbank')
+            doc = self.converter.convert_genbank_to_sbol3(original, namespace=self.converter.TEST_NAMESPACE)
+            self.assertEqual(len(doc.validate()), 0)
+            self.converter.convert_sbol3_to_genbank(sbol3_file=None, doc=doc, gb_file=result, write=True)
+            return SeqIO.read(result, 'genbank').features[0]
+
+    def test_unmapped_feature_type_without_label(self):
+        """Test that a feature with no SO mapping for its type is converted even if it has no label qualifier"""
+        feature = self._round_trip_feature(
+            SeqFeature(SimpleLocation(3, 9, strand=1), type='old_sequence', qualifiers={'citation': ['[3]']}))
+        self.assertEqual(feature.type, self.converter.DEFAULT_GB_TERM)
+        self.assertEqual(feature.qualifiers, {'citation': ['[3]']})
+
+    def test_round_trip_repeated_qualifiers(self):
+        """Test that every value of a repeated feature qualifier is kept, in order"""
+        qualifiers = {'label': ['first', 'second'], 'gene': ['bla'], 'db_xref': ['GI:1', 'GeneID:2', 'GI:1']}
+        feature = self._round_trip_feature(
+            SeqFeature(SimpleLocation(3, 9, strand=1), type='CDS', qualifiers=qualifiers))
+        self.assertEqual(feature.qualifiers, qualifiers)
 
     def test_round_trip_all_test_files(self):
         """Test ability to correctly round trip all genbank test files in this test suite"""
