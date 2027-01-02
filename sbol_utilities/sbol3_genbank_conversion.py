@@ -720,7 +720,7 @@ class GenBankSBOL3Converter:
             if self.gb2so_map.get(gb_feat.type):
                 feat_role += self.gb2so_map[gb_feat.type]
             else:
-                logging.warning(f"Feature type: `{gb_feat.type}` for feature: `{gb_feat.qualifiers['label'][0]}` \n \
+                logging.warning(f"Feature type: `{gb_feat.type}` for feature: `{feat_name or ind}` \n \
                 of record: `{record.name}` has no corresponding ontology term for SO, using the default SO term, "
                                 f"{self.DEFAULT_SO_TERM}")
                 feat_role += self.DEFAULT_SO_TERM
@@ -735,10 +735,11 @@ class GenBankSBOL3Converter:
                 name=feat_name,
                 orientation=feat_orientation
             )
-            # store qualifiers key value pairs
-            for index, qualifier in enumerate(gb_feat.qualifiers):
-                feat.qualifier_key.append(f"{index}:" + qualifier)
-                feat.qualifier_value.append(f"{index}:" + gb_feat.qualifiers[qualifier][0])
+            # store qualifiers key value pairs; a qualifier can be repeated, in which case each value is its own pair
+            qualifier_pairs = [(key, value) for key, values in gb_feat.qualifiers.items() for value in values]
+            for index, (key, value) in enumerate(qualifier_pairs):
+                feat.qualifier_key.append(f"{index}:{key}")
+                feat.qualifier_value.append(f"{index}:{value}")
             # if feature has any fuzzy location, since SBOL does not support storing such location endpoints,
             # instead of presenting incomplete/incorrect information to users, we would store the feature assume
             # a property of the Extended GenBank Component class, instead as a feature of the component.
@@ -846,10 +847,12 @@ class GenBankSBOL3Converter:
                     keys = sorted(obj_feat.qualifier_key, key=lambda x: int(x.split(":", 1)[0]))
                     values = sorted(obj_feat.qualifier_value, key=lambda x: int(x.split(":", 1)[0]))
                     for qualifier_ind in range(len(keys)):
-                        feature.qualifiers[keys[qualifier_ind].split(":", 1)[1]] = \
-                            values[qualifier_ind].split(":", 1)[1]
+                        # a key that appears more than once is a repeated qualifier, so collect all of its values
+                        key = keys[qualifier_ind].split(":", 1)[1]
+                        feature.qualifiers.setdefault(key, []).append(values[qualifier_ind].split(":", 1)[1])
                 if obj_feat.name:
-                    feature.qualifiers['label'] = obj_feat.name
+                    # the feature name is the first label; keep any further labels
+                    feature.qualifiers['label'] = [obj_feat.name] + feature.qualifiers.get('label', [])[1:]
                 seq_rec_features.append(feature)
 
         # Sort features based on feature location start/end, lexicographically, and then by
